@@ -4,6 +4,7 @@ Backend **ChainlyCard** — folder terpisah `chainlycard/`, repo `chainlycard-pl
 
 - **Kartu debit** (virtual & fisik) — terhubung ke **ChainlyBank**: butuh akun bank
   terhubung, pembayaran mendebit saldo bank.
+- **Batas maks 1 kartu debit + 1 kartu kredit** per pengguna; virtual & fisik adalah bentuk kartu yang sama (request bentuk lain boleh, duplikat ditolak 409).
 - **Kartu kredit** (virtual & fisik) — terhubung ke **ChainlyFinance**: butuh
   persetujuan finance, limit kartu mengikuti `financeLimit`, ada tagihan + bayar tagihan.
 - Satu akun **ChainlySSO** dengan ekosistem Chainly lainnya; kartu dipakai bayar di
@@ -46,7 +47,7 @@ ChainlyFinance, bukan diisi pengguna.
 | Aspek | Perilaku |
 |---|---|
 | Terbit | Virtual langsung `active`. Fisik `in_transit` → tracking `requested → printing → shipped → out_for_delivery → delivered` → `pending_activation` → aktifkan dengan PIN 6 digit |
-| Nomor & CVV | 16 digit Luhn-valid (BIN demo debit `539900`, kredit `409900`), CVV 3 digit. **Hanya ditampilkan sekali** di respons issue/regenerate; yang tersimpan hanya masked (`•••• •••• •••• 1234`), last4, dan hash sha256. Semua respons lain: `cvv: "***"`, tanpa nomor penuh |
+| Nomor & CVV | 16 digit Luhn-valid (BIN demo jaringan Mastercard debit `539900`, kredit `529900` (awalan 5, demo fiktif — bukan kartu Mastercard asli)), CVV 3 digit. **Hanya ditampilkan sekali** di respons issue/regenerate; yang tersimpan hanya masked (`•••• •••• •••• 1234`), last4, dan hash sha256. Semua respons lain: `cvv: "***"`, tanpa nomor penuh |
 | PIN | Disimpan sebagai hash **sha256** tersalt id kartu (`hashPin`), tidak pernah dikembalikan. Demo frontend lama memakai hash djb2 di localStorage same-browser — djb2 **bukan** hash keamanan, hanya dipertahankan di `src/cards.js` untuk mengenali data demo lama; PIN baru selalu sha256 |
 | Bayar debit | Cek saldo ChainlyBank (`bankBalance`) ≥ nominal, lalu debit persis nominalnya (atomik) |
 | Bayar kredit | Cek `creditUsed + nominal ≤ creditLimit`, lalu `creditUsed` naik persis nominalnya; saldo bank tidak tersentuh |

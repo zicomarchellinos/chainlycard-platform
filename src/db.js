@@ -142,6 +142,12 @@ function createDb(path = process.env.CHAINLYCARD_DB || ":memory:") {
       C.fail("hubungkan akun ChainlyBank dulu untuk kartu debit", 403);
     if (kind === "credit" && (!u.financeApproved || u.financeLimit <= 0))
       C.fail("kartu kredit butuh persetujuan ChainlyFinance dengan limit aktif", 403);
+    // Maks 1 kartu debit + 1 kartu kredit per pengguna; virtual & fisik adalah
+    // bentuk kartu yang sama, jadi request bentuk lain boleh, duplikat tidak.
+    const live = db.prepare(
+      "SELECT form FROM cards WHERE user_id=? AND kind=? AND status NOT IN ('lost','closed')").all(uid, kind);
+    if (live.length > 1 || live.some((r) => r.form === form))
+      C.fail(`sudah punya 1 kartu ${kind === "credit" ? "kredit" : "debit"} — maks 1 debit + 1 kredit`, 409);
     if (pin != null) C.validatePin(pin);
     const cardId = id("CRD-");
     const number = C.generateCardNumber(kind), cvv = C.generateCvv();

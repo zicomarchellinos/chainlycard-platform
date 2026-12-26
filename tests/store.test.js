@@ -54,3 +54,19 @@ test("store: idempotency conflict and atomic insufficient payment", () => {
   assert.equal(s.getUser(u.id).bankBalance, 180_000); // unchanged after failure
   assert.equal(s.listTransactions(u.id).length, 1);
 });
+
+// Maks 1 debit + 1 kredit: duplikat ditolak, request bentuk lain boleh.
+test("issue limit 1 debit + 1 credit, other form allowed", () => {
+  const s = createDb();
+  const u = s.login("chainly@chainly.id", "chainly-demo");
+  s.updateProfile(u.id, { bankLinked: true, financeApproved: true, financeLimit: 5000000 });
+  const d = s.issueCard(u.id, { kind: "debit", form: "virtual" });
+  assert.ok(d.cardNumber.startsWith("5"));
+  assert.throws(() => s.issueCard(u.id, { kind: "debit", form: "virtual" }), /sudah punya 1 kartu debit/);
+  assert.ok(s.issueCard(u.id, { kind: "debit", form: "physical" }).card);
+  assert.throws(() => s.issueCard(u.id, { kind: "debit", form: "physical" }), /sudah punya 1 kartu debit/);
+  const c = s.issueCard(u.id, { kind: "credit", form: "virtual" });
+  assert.ok(c.cardNumber.startsWith("5"));
+  assert.throws(() => s.issueCard(u.id, { kind: "credit", form: "virtual" }), /sudah punya 1 kartu kredit/);
+  assert.ok(s.issueCard(u.id, { kind: "credit", form: "physical" }).card);
+});

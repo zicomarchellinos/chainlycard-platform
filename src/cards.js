@@ -8,7 +8,7 @@ const KINDS = ["debit", "credit"];        // debit = ChainlyBank, credit = Chain
 const FORMS = ["virtual", "physical"];
 const CHANNELS = ["online", "pos", "contactless", "atm", "international"];
 // Demo BINs (first 6 digits). Fictional — not a real issuer identification number.
-const BINS = { debit: "539900", credit: "409900" };
+const BINS = { debit: "539900", credit: "529900" }; // Mastercard-range demo BINs (51-55), fictional
 const TRACKING_STEPS = ["requested", "printing", "shipped", "out_for_delivery", "delivered"];
 const DISPUTE_REASONS = ["tidak_dikenal", "nominal_salah", "barang_tidak_diterima",
   "transaksi_ganda", "lainnya"];
