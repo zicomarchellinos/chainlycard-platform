@@ -130,7 +130,44 @@ function parseSettings(input = {}) {
   return out;
 }
 
+const CUSTOM_GALLERY = ["natal", "jakarta", "gunung", "laut", "abstrak", "batik"];
+const CUSTOM_GRADS = ["biru", "ungu", "senja", "hutan", "hitam", "emas"];
+const CUSTOM_PATTERNS = ["none", "dots", "waves", "stars", "batik"];
+const REPRINT_FEE = 25000; // demo reprint fee for custom-design physical card
+/** Validate/normalise a custom card design (photo dataURL / gallery / editor). */
+function parseCustomDesign(input = {}) {
+  const type = input.type;
+  if (!["photo", "gallery", "editor"].includes(type))
+    fail("type desain harus photo, gallery, atau editor");
+  const out = { type };
+  const clamp = (v, lo, hi, dflt) => {
+    const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
+  if (type === "photo") {
+    if (typeof input.image !== "string" || !/^data:image\/(jpeg|png|webp);base64,/.test(input.image))
+      fail("image harus dataURL jpeg/png/webp");
+    if (input.image.length > 300000) fail("foto terlalu besar (maks ~220KB terkompres)");
+    out.image = input.image;
+    out.zoom = clamp(input.zoom, 100, 260, 130);
+    out.x = clamp(input.x, 0, 100, 50); out.y = clamp(input.y, 0, 100, 50);
+    out.brightness = clamp(input.brightness, 45, 130, 100);
+    if (input.avgLum != null) out.avgLum = clamp(input.avgLum, 0, 255, 0);
+  }
+  if (type === "gallery") {
+    if (!CUSTOM_GALLERY.includes(input.gallery)) fail(`gallery harus salah satu: ${CUSTOM_GALLERY.join(", ")}`);
+    out.gallery = input.gallery;
+  }
+  if (type === "editor") {
+    out.grad = CUSTOM_GRADS.includes(input.grad) ? input.grad : "biru";
+    out.pattern = CUSTOM_PATTERNS.includes(input.pattern) ? input.pattern : "none";
+    out.sticker = String(input.sticker || "").slice(0, 4);
+  }
+  out.nameStyle = ["normal", "caps", "script"].includes(input.nameStyle) ? input.nameStyle : "normal";
+  out.updatedAt = new Date().toISOString();
+  return out;
+}
+
 module.exports = { KINDS, FORMS, CHANNELS, BINS, TRACKING_STEPS, DISPUTE_REASONS,
+  CUSTOM_GALLERY, CUSTOM_GRADS, CUSTOM_PATTERNS, REPRINT_FEE, parseCustomDesign,
   DEFAULT_DAILY_LIMIT, BILL_MIN_FLOOR, BILL_MIN_RATE, fail, posInt,
   luhnCheckDigit, isLuhnValid, generateCardNumber, maskNumber, generateCvv, expiryFrom,
   sha256, djb2, hashPin, hashCvv, hashNumber, validatePin,

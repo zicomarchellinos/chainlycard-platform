@@ -32,7 +32,7 @@ function createDb(path = process.env.CHAINLYCARD_DB || ":memory:") {
       online_enabled INTEGER NOT NULL DEFAULT 1, atm_enabled INTEGER NOT NULL DEFAULT 0,
       contactless_enabled INTEGER NOT NULL DEFAULT 0,
       international_enabled INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT, activated_at TEXT);
+      created_at TEXT, activated_at TEXT, custom_design TEXT, reprint TEXT);
     CREATE TABLE IF NOT EXISTS transactions(
       id TEXT PRIMARY KEY, user_id TEXT, card_id TEXT, ref TEXT,
       type TEXT, merchant TEXT, amount INTEGER, channel TEXT,
@@ -53,6 +53,11 @@ function createDb(path = process.env.CHAINLYCARD_DB || ":memory:") {
       read INTEGER DEFAULT 0, created_at TEXT);
   `);
 
+  // Migrasi kolom desain custom untuk DB lama.
+  for (const col of ["custom_design", "reprint"]) {
+    const cols = db.prepare("PRAGMA table_info(cards)").all().map((r) => r.name);
+    if (!cols.includes(col)) db.exec(`ALTER TABLE cards ADD COLUMN ${col} TEXT`);
+  }
   const tx = (fn) => { db.exec("BEGIN IMMEDIATE"); try { const r = fn(); db.exec("COMMIT"); return r; }
                        catch (e) { db.exec("ROLLBACK"); throw e; } };
   const notify = (userId, title, body) => db.prepare(
@@ -118,6 +123,8 @@ function createDb(path = process.env.CHAINLYCARD_DB || ":memory:") {
     dailyLimit: r.daily_limit, onlineEnabled: !!r.online_enabled,
     atmEnabled: !!r.atm_enabled, contactlessEnabled: !!r.contactless_enabled,
     internationalEnabled: !!r.international_enabled,
+    customDesign: r.custom_design ? JSON.parse(r.custom_design) : null,
+    reprint: r.reprint ? JSON.parse(r.reprint) : null,
     createdAt: r.created_at, activatedAt: r.activated_at });
   const cardRow = (uid, cardId) => {
     const r = db.prepare("SELECT * FROM cards WHERE id=? AND user_id=?").get(cardId, uid);
@@ -152,7 +159,7 @@ function createDb(path = process.env.CHAINLYCARD_DB || ":memory:") {
     const cardId = id("CRD-");
     const number = C.generateCardNumber(kind), cvv = C.generateCvv();
     const physical = form === "physical";
-    db.prepare(`INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    db.prepare(`INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       cardId, uid, kind, form, C.maskNumber(number), number.slice(-4),
       C.hashNumber(number), C.hashCvv(cardId, cvv),
       pin != null ? C.hashPin(cardId, pin) : null,
@@ -160,7 +167,7 @@ function createDb(path = process.env.CHAINLYCARD_DB || ":memory:") {
       physical ? "in_transit" : "active",
       physical ? "requested" : null, physical ? id("CC-TRK-") : null,
       kind === "credit" ? u.financeLimit : 0, 0, C.DEFAULT_DAILY_LIMIT,
-      1, physical ? 1 : 0, physical ? 1 : 0, 0, now(), physical ? null : now());
+      1, physical ? 1 : 0, physical ? 1 : 0, 0, now(), physical ? null : now(), null, null);
     notify(uid, physical ? "Kartu fisik diproses" : "Kartu virtual aktif",
       `${kind === "debit" ? "Debit" : "Kredit"} ${form} •••• ${number.slice(-4)} (demo fiktif).`);
     return { card: getCard(uid, cardId), cardNumber: number, cvv,
@@ -206,6 +213,45 @@ function createDb(path = process.env.CHAINLYCARD_DB || ":memory:") {
         C.hashCvv(cardId, cvv), cardId);
     return { card: getCard(uid, cardId), cardNumber: number, cvv,
       note: "Nomor lama tidak berlaku lagi. Nomor & CVV baru hanya ditampilkan sekali (demo)." };
+  }
+  /** Custom design applies to the whole card group (virtual + physical forms
+   *  of the same debit/credit card). Reset removes the stored photo. */
+  function setCustomDesign(uid, cardId, input) {
+    const r = cardRow(uid, cardId);
+    const design = C.parseCustomDesign(input);
+    db.prepare(`UPDATE cards SET custom_design=? WHERE user_id=? AND kind=?
+      AND status NOT IN ('lost','closed')`).run(JSON.stringify(design), uid, r.kind);
+    notify(uid, "Desain custom diterapkan", `Kartu ${r.kind} •••• ${r.last4} (demo).`);
+    return getCard(uid, cardId);
+  }
+  function resetCustomDesign(uid, cardId) {
+    const r = cardRow(uid, cardId);
+    db.prepare(`UPDATE cards SET custom_design=NULL WHERE user_id=? AND kind=?
+      AND status NOT IN ('lost','closed')`).run(uid, r.kind);
+    return getCard(uid, cardId);
+  }
+  /** Reprint physical card with custom design: fee debited from demo bank
+   *  balance; old physical stays active until the new one is activated. */
+  function reprintPhysical(uid, cardId, input = {}) {
+    const r = cardRow(uid, cardId);
+    if (r.form !== "physical") C.fail("cetak ulang hanya untuk kartu fisik", 409);
+    if (r.reprint) C.fail("cetak ulang sedang berjalan", 409);
+    const design = C.parseCustomDesign(input.design || input);
+    const u = getUser(uid);
+    if (u.bankBalance < C.REPRINT_FEE) C.fail("saldo ChainlyBank kurang untuk biaya cetak ulang", 402);
+    return tx(() => {
+      db.prepare("UPDATE users SET bank_balance=bank_balance-? WHERE id=?").run(C.REPRINT_FEE, uid);
+      const reprint = { stage: 0, fee: C.REPRINT_FEE, at: now(), design };
+      db.prepare(`UPDATE cards SET custom_design=? WHERE user_id=? AND kind=?
+        AND status NOT IN ('lost','closed')`).run(JSON.stringify(design), uid, r.kind);
+      db.prepare("UPDATE cards SET reprint=? WHERE id=?").run(JSON.stringify(reprint), cardId);
+      db.prepare("INSERT INTO transactions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(
+        id("TX-"), uid, cardId, id("CCREPRINT-"), "fee", "Cetak ulang kartu fisik desain custom",
+        C.REPRINT_FEE, "online", "success", null, null, now());
+      notify(uid, "Cetak ulang kartu fisik", `Biaya demo Rp${C.REPRINT_FEE} · •••• ${r.last4}.`);
+      return { card: getCard(uid, cardId), fee: C.REPRINT_FEE,
+        bankBalance: getUser(uid).bankBalance };
+    });
   }
   function updateSettings(uid, cardId, input) {
     cardRow(uid, cardId);
@@ -460,6 +506,7 @@ function createDb(path = process.env.CHAINLYCARD_DB || ":memory:") {
   return { db, login, getUser, getProfile, updateProfile, listCards, getCard, issueCard,
     getSecurity, setSecureEnabled, setupTotp, verifyTotpSetup,
     advanceTracking, activateCard, setFrozen, regenerateCard, updateSettings,
+    setCustomDesign, resetCustomDesign, reprintPhysical,
     payWithCard, listTransactions, creditBill, payBill, disputeTransaction, notifications };
 }
 

@@ -91,6 +91,12 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       return json(res, 200, { card: store.activateCard(uid, mm[1], b.pin) });
     }
+    if ((mm = p.match(/^\/api\/cards\/([^/]+)\/design$/)) && (m === "POST" || m === "PATCH"))
+      return json(res, 200, { card: store.setCustomDesign(uid, mm[1], await body(req)) });
+    if ((mm = p.match(/^\/api\/cards\/([^/]+)\/design\/reset$/)) && m === "POST")
+      return json(res, 200, { card: store.resetCustomDesign(uid, mm[1]) });
+    if ((mm = p.match(/^\/api\/cards\/([^/]+)\/reprint$/)) && m === "POST")
+      return json(res, 200, store.reprintPhysical(uid, mm[1], await body(req)));
     if ((mm = p.match(/^\/api\/cards\/([^/]+)\/settings$/)) && (m === "POST" || m === "PATCH"))
       return json(res, 200, { card: store.updateSettings(uid, mm[1], await body(req)) });
     if ((mm = p.match(/^\/api\/cards\/([^/]+)\/pay$/)) && m === "POST")
